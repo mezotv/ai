@@ -456,6 +456,84 @@ describe('handleUIMessageStreamFinish', () => {
     });
   });
 
+  describe('finish reason', () => {
+    it('should report the finish reason from the finish chunk', async () => {
+      const onEndCallback = vi.fn();
+      const inputChunks: UIMessageChunk[] = [
+        { type: 'start', messageId: 'msg-1' },
+        { type: 'text-start', id: 'text-1' },
+        { type: 'text-delta', id: 'text-1', delta: 'Hello' },
+        { type: 'text-end', id: 'text-1' },
+        { type: 'finish', finishReason: 'stop' },
+      ];
+
+      const resultStream = handleUIMessageStreamFinish<UIMessage>({
+        stream: createUIMessageStream(inputChunks),
+        messageId: 'msg-1',
+        originalMessages: [],
+        onError: mockErrorHandler,
+        onEnd: onEndCallback,
+      });
+
+      await convertReadableStreamToArray(resultStream);
+
+      expect(onEndCallback).toHaveBeenCalledTimes(1);
+      expect(onEndCallback.mock.calls[0][0].finishReason).toBe('stop');
+    });
+
+    it('should report an error finish reason when the stream ends with an error chunk and no finish chunk', async () => {
+      const onEndCallback = vi.fn();
+      const inputChunks: UIMessageChunk[] = [
+        { type: 'start', messageId: 'msg-1' },
+        { type: 'text-start', id: 'text-1' },
+        { type: 'text-delta', id: 'text-1', delta: 'Partial' },
+        { type: 'text-end', id: 'text-1' },
+        // terminal error paths (e.g. a failed follow-up step request) close
+        // the stream without a finish chunk:
+        { type: 'error', errorText: 'Internal server error' },
+      ];
+
+      const resultStream = handleUIMessageStreamFinish<UIMessage>({
+        stream: createUIMessageStream(inputChunks),
+        messageId: 'msg-1',
+        originalMessages: [],
+        onError: mockErrorHandler,
+        onEnd: onEndCallback,
+      });
+
+      await convertReadableStreamToArray(resultStream);
+
+      expect(onEndCallback).toHaveBeenCalledTimes(1);
+      expect(onEndCallback.mock.calls[0][0].finishReason).toBe('error');
+      expect(onEndCallback.mock.calls[0][0].isAborted).toBe(false);
+    });
+
+    it('should let a subsequent finish chunk overwrite an error finish reason', async () => {
+      const onEndCallback = vi.fn();
+      const inputChunks: UIMessageChunk[] = [
+        { type: 'start', messageId: 'msg-1' },
+        { type: 'error', errorText: 'Recovered stream error' },
+        { type: 'text-start', id: 'text-1' },
+        { type: 'text-delta', id: 'text-1', delta: 'Recovered' },
+        { type: 'text-end', id: 'text-1' },
+        { type: 'finish', finishReason: 'stop' },
+      ];
+
+      const resultStream = handleUIMessageStreamFinish<UIMessage>({
+        stream: createUIMessageStream(inputChunks),
+        messageId: 'msg-1',
+        originalMessages: [],
+        onError: mockErrorHandler,
+        onEnd: onEndCallback,
+      });
+
+      await convertReadableStreamToArray(resultStream);
+
+      expect(onEndCallback).toHaveBeenCalledTimes(1);
+      expect(onEndCallback.mock.calls[0][0].finishReason).toBe('stop');
+    });
+  });
+
   describe('onStepFinish callback', () => {
     it('should call onStepEnd when finish-step chunk is encountered', async () => {
       const onStepEndCallback = vi.fn();

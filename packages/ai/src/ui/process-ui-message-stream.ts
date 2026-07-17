@@ -867,6 +867,11 @@ export function processUIMessageStream<UI_MESSAGE extends UIMessage>({
             }
 
             case 'error': {
+              // Terminal error paths (e.g. a failed follow-up step request) can
+              // close the stream without a finish chunk. Record the error as the
+              // finish reason so onEnd/onFinish report the truth; a subsequent
+              // finish chunk overwrites this when the stream recovers.
+              state.finishReason = 'error';
               onError?.(new Error(chunk.errorText));
               break;
             }
